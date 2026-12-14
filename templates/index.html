@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>A.E.G.I.S. Secure Terminal</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <style>
+        :root {
+            --bg: #0a0a0a;
+            --fg: #e0e0e0;
+            --primary: #00ffff;
+            --primary-hover: #99ffff;
+            --accent: #ff00ff;
+            --secondary: #1a1a1a;
+            --entry: #1c1c1c;
+            --text-dark: #808080;
+            --success: #00ff00;
+            --error: #ff0000;
+        }
+
+        * { box-sizing: border-box; }
+
+        body { 
+            margin: 0; 
+            padding: 20px; 
+            font-family: 'Cascadia Code', 'Courier New', monospace; 
+            background: var(--bg); 
+            color: var(--fg); 
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container { 
+            display: grid; 
+            grid-template-columns: 3fr 1fr; 
+            gap: 15px; 
+            height: calc(100vh - 40px); 
+        }
+
+        .panel { 
+            background: var(--bg); 
+            border: 1px solid var(--accent); 
+            border-radius: 4px; 
+            padding: 15px; 
+            display: flex; 
+            flex-direction: column; 
+            box-shadow: 0 0 10px rgba(255, 0, 255, 0.15);
+        }
+
+        .header { 
+            color: var(--primary); 
+            font-weight: bold; 
+            font-size: 1.1rem; 
+            margin-bottom: 15px; 
+            letter-spacing: 1px;
+            animation: pulseTitle 3s infinite alternate;
+        }
+
+        @keyframes pulseTitle {
+            0% { color: var(--primary); text-shadow: 0 0 2px var(--primary); }
+            50% { color: var(--primary-hover); text-shadow: 0 0 8px var(--primary-hover); }
+            100% { color: var(--accent); text-shadow: 0 0 5px var(--accent); }
+        }
+
+        .chat-area { 
+            flex: 1; 
+            overflow-y: auto; 
+            background: var(--secondary); 
+            padding: 12px; 
+            border: 1px solid var(--accent);
+            border-radius: 2px; 
+            margin-bottom: 12px; 
+        }
+
+        .chat-area::-webkit-scrollbar { width: 6px; }
+        .chat-area::-webkit-scrollbar-track { background: var(--secondary); }
+        .chat-area::-webkit-scrollbar-thumb { background: var(--accent); }
+
+        .msg { margin: 6px 0; padding: 2px 0; font-size: 0.95rem; word-break: break-all; }
+        .you { color: var(--success); text-align: right; }
+        .them { color: var(--primary); text-align: left; }
+        .system { color: var(--text-dark); text-align: center; font-style: italic; }
+
+        .input-group { display: flex; gap: 10px; }
+        
+        input, button { 
+            font-family: 'Cascadia Code', 'Courier New', monospace; 
+            padding: 10px 12px; 
+            background: var(--entry); 
+            border: 1px solid var(--accent); 
+            color: var(--fg); 
+            border-radius: 2px; 
+            outline: none;
+        }
+
+        input { flex: 1; font-size: 0.95rem; }
+        input:focus { border-color: var(--primary); box-shadow: 0 0 5px var(--primary); }
+
+        button { 
+            background: var(--primary); 
+            color: #000000; 
+            font-weight: bold; 
+            cursor: pointer; 
+            border: none;
+            transition: all 0.2s ease;
+        }
+
+        button:hover:not(:disabled) { 
+            background: var(--primary-hover); 
+            box-shadow: 0 0 8px var(--primary-hover);
+        }
+
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .info-panel {
+            background: var(--secondary);
+            border: 1px solid var(--accent);
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            height: 100%;
+        }
+
+        .info-title {
+            font-size: 1rem;
+            font-weight: bold;
+            color: var(--primary);
+            text-align: center;
+            margin-bottom: 10px;
+        }
+
+        .status-row {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            font-size: 0.85rem;
+        }
+
+        .status-label { color: var(--text-dark); }
+        .status-val { color: var(--fg); font-weight: bold; }
+
+        .modal { 
+            display: none; 
+            position: fixed; 
+            top: 0; left: 0; 
+            width: 100%; height: 100%; 
+            background: rgba(10, 10, 10, 0.85); 
+            align-items: center; 
+            justify-content: center; 
+            z-index: 100;
+        }
+
+        .modal-content { 
+            background: var(--secondary); 
+            border: 1px solid var(--accent); 
+            padding: 20px; 
+            border-radius: 4px; 
+            max-width: 500px; 
+            width: 100%; 
+            box-shadow: 0 0 15px var(--accent);
+        }
+
+        hr { border: 0; border-top: 1px solid var(--accent); margin: 10px 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="panel">
+            <div class="header">:: SECURE TRANSMISSION CHANNEL ::</div>
+            <div class="chat-area" id="chatArea"></div>
+            <div class="input-group">
+                <input type="text" id="msgInput" placeholder="Type encrypted transmission..." disabled>
+                <button id="sendBtn" onclick="sendMessage()" disabled>&lt;TRANSMIT&gt;</button>
+            </div>
+        </div>
+        
+        <div class="panel" style="padding: 0; background: transparent; border: none; box-shadow: none;">
+            <div class="info-panel">
+                <div class="info-title">-- SYSTEM STATUS --</div>
+                
+                <div class="status-row">
+                    <span class="status-label">AGENT ID..:</span>
+                    <input type="text" id="agentId" placeholder="Agent Username">
+                </div>
+                
+                <div class="status-row">
+                    <span class="status-label">TARGET ID.:</span>
+                    <input type="text" id="targetId" placeholder="Target Username">
+                </div>
+
+                <button onclick="registerAgent()" style="margin-top: 5px;">&lt;INITIALIZE AGENT&gt;</button>
+
+                <hr>
+
+                <div class="status-row">
+                    <span class="status-label">NODE......:</span>
+                    <span class="status-val" id="nodeVal">127.0.0.1:5000</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">CONNECTION:</span>
+                    <span class="status-val" id="connStatus" style="color:var(--error)">[OFFLINE]</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">PROTOCOL..:</span>
+                    <span class="status-val">RSA-2048/OAEP</span>
+                </div>
+                <div class="status-row">
+                    <span class="status-label">E2EE......:</span>
+                    <span class="status-val" style="color:var(--success)">[ACTIVE]</span>
+                </div>
+
+                <div style="margin-top: auto;">
+                    <button onclick="openModal()" style="width: 100%; background: var(--entry); color: var(--fg); border: 1px solid var(--accent);">&lt;PROJECT INFO&gt;</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="infoModal">
+        <div class="modal-content">
+            <div class="header" style="margin-bottom: 10px;">-- PROJECT INFO & TEAM DETAILS --</div>
+            <div id="modalBody" style="font-size: 0.9rem; line-height: 1.5;"></div>
+            <button onclick="closeModal()" style="margin-top:15px; width:100%;">&lt;CLOSE&gt;</button>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let agent = "", target = "";
+
+        window.addEventListener('beforeunload', () => {
+            if (socket) socket.disconnect();
+        });
+
+        socket.on('connect', () => {
+            document.getElementById('connStatus').innerText = "[CONNECTED]";
+            document.getElementById('connStatus').style.color = "var(--success)";
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('connStatus').innerText = "[OFFLINE]";
+            document.getElementById('connStatus').style.color = "var(--error)";
+        });
+
+        socket.on('system_event', (data) => {
+            appendChat(`--- ${data.message} ---`, 'system');
+        });
+
+        socket.on('receive_encrypted_message', (data) => {
+            appendChat(`<-- RX [${data.sender}]: ${data.decrypted_text}`, 'them');
+        });
+
+        socket.on('error_event', (data) => {
+            alert(data.message);
+        });
+
+        function registerAgent() {
+            agent = document.getElementById('agentId').value.trim();
+            target = document.getElementById('targetId').value.trim();
+            if(!agent || !target) { alert("Both Agent and Target IDs are mandatory."); return; }
+
+            socket.emit('register_agent', { username: agent, recipient: target });
+            document.getElementById('msgInput').disabled = false;
+            document.getElementById('sendBtn').disabled = false;
+            appendChat(`--- Agent ${agent} initialized. Target set to ${target}. ---`, 'system');
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('msgInput');
+            const message = input.value.trim();
+            if(!message) return;
+
+            socket.emit('send_secure_message', { sender: agent, recipient: target, message: message });
+            appendChat(`--> TX [You]: ${message}`, 'you');
+            input.value = "";
+        }
+
+        document.getElementById('msgInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        function appendChat(msg, className) {
+            const area = document.getElementById('chatArea');
+            const time = new Date().toLocaleTimeString();
+            area.innerHTML += `<div class="msg ${className}">[${time}] ${msg}</div>`;
+            area.scrollTop = area.scrollHeight;
+        }
+
+        function openModal() {
+            fetch('/project_info')
+                .then(r => r.json())
+                .then(data => {
+                    let html = `<p><b>Tool Name:</b> ${data.tool_name}</p>`;
+                    html += `<p><b>Protocol:</b> ${data.protocol}</p><h4>Team Members:</h4><ul>`;
+                    data.team_members.forEach(m => {
+                        html += `<li><b>${m.name}</b> (${m.id}) - ${m.role}</li>`;
+                    });
+                    html += `</ul>`;
+                    document.getElementById('modalBody').innerHTML = html;
+                    document.getElementById('infoModal').style.display = 'flex';
+                });
+        }
+        function closeModal() { document.getElementById('infoModal').style.display = 'none'; }
+    </script>
+</body>
+</html>
